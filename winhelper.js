@@ -3,6 +3,7 @@
 //   outputs, inputs -> active output / input devices [{ id, name, default }]
 //   wallpaper(hwnd, {x, y, width, height}) -> put a window behind the desktop icons; refreshWallpaper() repaints the normal wallpaper
 //   unwall(hwnd) -> hide such a window and take it back out of Explorer's layer, so closing it doesn't wait on Explorer
+//   desk() -> the current virtual desktop's id (changes when you switch desktops in Task View), '' if Windows doesn't say
 //   wallOk(hwnd) -> is it still seated: inside Explorer's current WorkerW layer, with both showing (switching virtual desktops can undo that)
 // Requests are answered one JSON line each, in order. If PowerShell isn't available every call resolves to null; if it exits it restarts.
 const { spawn } = require('child_process');
@@ -121,6 +122,13 @@ public static class CP {
     return ok ? "{\"ok\":true}" : "{\"ok\":false}";
   }
 
+  public static string Desk() {                                                             // reads the registry only
+    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops")) {
+      var v = k == null ? null : k.GetValue("CurrentVirtualDesktop") as byte[];
+      return "{\"id\":\"" + (v == null ? "" : BitConverter.ToString(v).Replace("-", "")) + "\"}";
+    }
+  }
+
   public static string Unwall(long hwnd) {
     var win = new IntPtr(hwnd);
     ShowWindow(win, 0);                                                                       // SW_HIDE
@@ -154,6 +162,7 @@ while ($true) {
       'inputs'    { [Console]::Out.WriteLine([CP]::Inputs()) }
       'wallpaper' { [Console]::Out.WriteLine([CP]::Wallpaper([long]$p[1], [int]$p[2], [int]$p[3], [int]$p[4], [int]$p[5])) }
       'unwall'    { [Console]::Out.WriteLine([CP]::Unwall([long]$p[1])) }
+      'desk'      { [Console]::Out.WriteLine([CP]::Desk()) }
       'wallok'    { [Console]::Out.WriteLine([CP]::WallOk([long]$p[1])) }
       'refresh'   { [CP]::RefreshWallpaper(); [Console]::Out.WriteLine('{"ok":true}') }
       default     { [Console]::Out.WriteLine('null') }
@@ -198,6 +207,7 @@ module.exports = {
   inputs: () => call('inputs'),
   wallpaper: (hwnd, b) => call(`wallpaper ${BigInt(hwnd)} ${int(b.x)} ${int(b.y)} ${int(b.width)} ${int(b.height)}`),
   unwall: hwnd => call(`unwall ${BigInt(hwnd)}`),
+  desk: () => call('desk'),
   wallOk: hwnd => call(`wallok ${BigInt(hwnd)}`),
   refreshWallpaper: () => call('refresh'),
 };

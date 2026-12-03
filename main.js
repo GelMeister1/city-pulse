@@ -157,15 +157,24 @@ async function applyWallpaper(cfg) {
   updateTray();
 }
 
-// Switching virtual desktops (Task View) can make Explorer rebuild or hide its desktop layer, taking the wallpaper with it
-// until it's turned off and on. So every 1.5 s each seated wallpaper is checked (a look, nothing sent to Explorer) and put
-// back if it was knocked out. It runs in the wallpaper queue, so it never touches windows being taken down. If putting it
-// back doesn't stick, it tries only every 15 s, so a Windows that keeps undoing it doesn't make the desktop flicker.
-let wallChecking = false, wallMisses = 0, wallTick = 0;
+// Switching virtual desktops (Task View) fades the new desktop's own wallpaper in over City Pulse's, and the wallpaper stays
+// hidden until it's turned off and on, though its window still looks seated. So every 1.5 s the current desktop is read
+// (the registry, nothing sent to Explorer); after a switch, once the fade is over, the wallpaper is rebuilt exactly as
+// turning it off and on does. Between switches each wallpaper is checked and put back if Explorer dropped it. All of it
+// runs in the wallpaper queue, so it never touches windows being taken down. If putting one back doesn't stick, it tries
+// only every 15 s, so a Windows that keeps undoing it doesn't make the desktop flicker.
+let wallChecking = false, wallMisses = 0, wallTick = 0, desk = null, deskMoved = 0;
 function checkWalls() {
-  if (MAC || wallChecking || !alive(walls).some(w => w.wallRel) || (wallMisses > 3 && ++wallTick % 10)) return;
+  if (MAC || wallChecking) return;
   wallChecking = true;
   wallJob = wallJob.catch(() => {}).then(async () => {
+    const id = (await win32.desk())?.id;                  // null while the helper restarts; '' on a Windows without the value
+    if (id && desk && id !== desk) deskMoved = Date.now();
+    if (id) desk = id;
+    if (!alive(walls).length) { deskMoved = 0; return; }   // the wallpaper is off
+    if (!alive(walls).some(w => w.wallRel)) return;         // still being put up: a switch meanwhile is handled once it's up
+    if (deskMoved) { if (Date.now() - deskMoved > 2000) { deskMoved = 0; wallMisses = 0; await applyWallpaper(prefs.wall); } return; }
+    if (wallMisses > 3 && ++wallTick % 10) return;
     let fixed = false;
     for (const w of alive(walls).filter(w => w.wallRel)) {
       const hwnd = w.getNativeWindowHandle().readBigUInt64LE(0), r = await win32.wallOk(hwnd);
