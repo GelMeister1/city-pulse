@@ -149,13 +149,33 @@ async function applyWallpaper(cfg) {
         tray.displayBalloon?.({ title: 'City Pulse', content: 'Live wallpaper isn’t available on this version of Windows.' });
       } else {
         w.showInactive();                                 // tell Chromium it's visible so it actually draws
-        if (walls.includes(w)) await win32.wallpaper(hwnd, rel);   // and re-seat it in case showing moved it (not once it's being taken down)
+        if (walls.includes(w)) { await win32.wallpaper(hwnd, rel); w.wallRel = rel; }   // and re-seat it in case showing moved it (not once it's being taken down)
       }
     });
     return w;
   });
   updateTray();
 }
+
+// Switching virtual desktops (Task View) can make Explorer rebuild or hide its desktop layer, taking the wallpaper with it
+// until it's turned off and on. So every 1.5 s each seated wallpaper is checked (a look, nothing sent to Explorer) and put
+// back if it was knocked out. It runs in the wallpaper queue, so it never touches windows being taken down. If putting it
+// back doesn't stick, it tries only every 15 s, so a Windows that keeps undoing it doesn't make the desktop flicker.
+let wallChecking = false, wallMisses = 0, wallTick = 0;
+function checkWalls() {
+  if (MAC || wallChecking || !alive(walls).some(w => w.wallRel) || (wallMisses > 3 && ++wallTick % 10)) return;
+  wallChecking = true;
+  wallJob = wallJob.catch(() => {}).then(async () => {
+    let fixed = false;
+    for (const w of alive(walls).filter(w => w.wallRel)) {
+      const hwnd = w.getNativeWindowHandle().readBigUInt64LE(0), r = await win32.wallOk(hwnd);
+      if (!r || r.ok || w.isDestroyed() || !walls.includes(w)) continue;   // null: the helper is restarting, look again next time
+      await win32.wallpaper(hwnd, w.wallRel); fixed = true;
+    }
+    wallMisses = fixed ? wallMisses + 1 : 0;
+  }).finally(() => { wallChecking = false; });
+}
+setInterval(checkWalls, 1500);
 
 // The installed app checks GitHub Releases at startup and every 6 hours, downloads a newer version in the
 // background, and installs it over itself the next time City Pulse quits (or right away from the tray).

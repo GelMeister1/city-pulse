@@ -3,6 +3,7 @@
 //   outputs, inputs -> active output / input devices [{ id, name, default }]
 //   wallpaper(hwnd, {x, y, width, height}) -> put a window behind the desktop icons; refreshWallpaper() repaints the normal wallpaper
 //   unwall(hwnd) -> hide such a window and take it back out of Explorer's layer, so closing it doesn't wait on Explorer
+//   wallOk(hwnd) -> is it still seated: inside Explorer's current WorkerW layer, with both showing (switching virtual desktops can undo that)
 // Requests are answered one JSON line each, in order. If PowerShell isn't available every call resolves to null; if it exits it restarts.
 const { spawn } = require('child_process');
 
@@ -83,20 +84,28 @@ public static class CP {
   [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint a, uint b, StringBuilder c, uint d);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint a, uint b, string c, uint d);
 
-  public static string Wallpaper(long hwnd, int x, int y, int w, int h) {
-    IntPtr progman = FindWindow("Progman", null), r;
-    SendMessageTimeout(progman, 0x052C, new IntPtr(0xD), new IntPtr(1), 0, 1000, out r);   // ask Explorer to create the WorkerW layer
-    SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out r);
+  static IntPtr Worker(IntPtr progman) {
     IntPtr worker = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);                   // Windows 11 24H2 and later
     if (worker == IntPtr.Zero) EnumWindows((top, l) => {                                     // older Windows: the WorkerW after the icons' window
       if (FindWindowEx(top, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) worker = FindWindowEx(IntPtr.Zero, top, "WorkerW", null);
       return true;
     }, IntPtr.Zero);
+    return worker;
+  }
+
+  public static string Wallpaper(long hwnd, int x, int y, int w, int h) {
+    IntPtr progman = FindWindow("Progman", null), r;
+    SendMessageTimeout(progman, 0x052C, new IntPtr(0xD), new IntPtr(1), 0, 1000, out r);   // ask Explorer to create the WorkerW layer
+    SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out r);
+    IntPtr worker = Worker(progman);
     if (worker == IntPtr.Zero) return "{\"ok\":false}";
+    if (!IsWindowVisible(worker)) ShowWindow(worker, 8);                                     // SW_SHOWNA: Explorer may have hidden the layer
     var win = new IntPtr(hwnd);
     long style = GetWindowLongPtr(win, -16).ToInt64();                                     // GWL_STYLE: make it a proper child window
     style &= ~(0x80000000L | 0x00C00000L | 0x00040000L | 0x00080000L | 0x00030000L);        // no popup, caption, resize frame, menu, min/max
@@ -104,6 +113,12 @@ public static class CP {
     SetParent(win, worker);
     SetWindowPos(new IntPtr(hwnd), IntPtr.Zero, x, y, w, h, 0x0040 | 0x0004 | 0x0020);     // SHOWWINDOW | NOZORDER | FRAMECHANGED, relative to the layer
     return "{\"ok\":true}";
+  }
+
+  public static string WallOk(long hwnd) {                                                   // only looks: sends Explorer nothing
+    var win = new IntPtr(hwnd); IntPtr worker = Worker(FindWindow("Progman", null));
+    bool ok = worker != IntPtr.Zero && GetParent(win) == worker && IsWindowVisible(worker) && IsWindowVisible(win);
+    return ok ? "{\"ok\":true}" : "{\"ok\":false}";
   }
 
   public static string Unwall(long hwnd) {
@@ -139,6 +154,7 @@ while ($true) {
       'inputs'    { [Console]::Out.WriteLine([CP]::Inputs()) }
       'wallpaper' { [Console]::Out.WriteLine([CP]::Wallpaper([long]$p[1], [int]$p[2], [int]$p[3], [int]$p[4], [int]$p[5])) }
       'unwall'    { [Console]::Out.WriteLine([CP]::Unwall([long]$p[1])) }
+      'wallok'    { [Console]::Out.WriteLine([CP]::WallOk([long]$p[1])) }
       'refresh'   { [CP]::RefreshWallpaper(); [Console]::Out.WriteLine('{"ok":true}') }
       default     { [Console]::Out.WriteLine('null') }
     }
@@ -182,5 +198,6 @@ module.exports = {
   inputs: () => call('inputs'),
   wallpaper: (hwnd, b) => call(`wallpaper ${BigInt(hwnd)} ${int(b.x)} ${int(b.y)} ${int(b.width)} ${int(b.height)}`),
   unwall: hwnd => call(`unwall ${BigInt(hwnd)}`),
+  wallOk: hwnd => call(`wallok ${BigInt(hwnd)}`),
   refreshWallpaper: () => call('refresh'),
 };

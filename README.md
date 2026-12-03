@@ -64,7 +64,7 @@ A night-time city skyline whose windows pulse to your music. Run it as a small a
   - optional burn-in protection creeps the picture a few pixels over about 20 minutes
 - **Control Center:** the one window for everything, in three steps: **1. What it listens to** (the audio source), **2. Where it shows**: a dropdown each for the desktop wallpaper, the widget and full screen, highlighted when it's on so you can see at a glance what's running (choose **All screens: one tour across** for a tour across every screen), **3. Change the look**: pick Wallpaper (the default), Widget or Full screen, then the screen if you have several, and its settings appear right below. The widget always appears when City Pulse starts, so you know it's running. Click the tray icon, the ☰ button, or launch City Pulse again to open it.
 - **Lives in the tray:** no taskbar button. The tray icon by the clock shows or hides the widget, and also has full screen, Settings, Start with Windows and Quit.
-- **Live wallpaper:** puts City Pulse behind your desktop icons on the display you choose, with its own look (Control Center → Change the look → Wallpaper). It relies on an unofficial Windows feature, so a future Windows update could break it. If that happens, it switches itself off.
+- **Live wallpaper:** puts City Pulse behind your desktop icons on the display you choose, with its own look (Control Center → Change the look → Wallpaper). It stays put when you switch virtual desktops in Task View: if Windows knocks it out, City Pulse puts it back within a couple of seconds. It relies on an unofficial Windows feature, so a future Windows update could break it. If that happens, it switches itself off.
 
 ## Install (Windows)
 
